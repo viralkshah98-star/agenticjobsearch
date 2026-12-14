@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agenticjobsearch"
+version = "0.1.0"
+description = "Score job descriptions against your resume and draft tailored outreach with Claude."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+  "anthropic>=2.20,<3",
+  "pydantic>=2.6",
+  "pypdf>=4.0",
+  "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+sheets = ["gspread>=6.0", "google-auth>=2.29"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+ajs = "agenticjobsearch.cli:main"
+agenticjobsearch = "agenticjobsearch.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agenticjobsearch"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]

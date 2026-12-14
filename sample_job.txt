@@ -1,0 +1,13 @@
+Forward Deployed Engineer — Example AI Co. (fictional)
+
+You'll embed with enterprise customers to deploy our AI platform into production.
+
+Requirements
+- 4+ years in a customer-facing technical role (solutions engineering, consulting, FDE)
+- Strong Python and experience integrating REST APIs
+- Experience building with LLMs or agent frameworks
+- Comfortable leading technical conversations with security and IT stakeholders
+
+Nice to have
+- Background in security, compliance or regulated industries
+- Experience with Kubernetes
