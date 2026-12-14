@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.env
+# Personal data never belongs in the repo
+resume*.pdf
+resume*.md
+!examples/sample_resume.md
+service_account*.json
+*.credentials.json
+out/
+applications.csv
