@@ -1,0 +1,150 @@
+# Search settings. The daily GitHub Action uses this file unless you set the AJS_CONFIG variable.
+# To experiment locally, copy it:  cp search.example.toml search.toml
+#   ajs check-companies --config search.toml           # confirm each job board answers
+#   ajs search --config search.toml --dry-run          # free: fetch + filter only
+#   ajs search --config search.toml --resume resume.md --resume-grc resume_grc.md
+
+[search]
+# Free title filter (whole words, case-insensitive). Target roles: Senior / Staff / Founding
+# Solutions Engineer for security, AI or GRC products; Forward Deployed Engineer; GRC Lead /
+# Manager; GRC Solutions Engineer. The cheap triage step then drops anything off-target.
+titles = [
+  "Solutions Engineer", "Sales Engineer", "Forward Deployed", "Forward-Deployed",
+  "GRC", "Governance, Risk", "Risk and Compliance", "Risk & Compliance",
+]
+exclude_titles = [
+  "Solutions Architect", "Architect", "Intern", "Associate", "Junior", "Analyst",
+  "Account Executive", "Account Manager", "Technical Account", "Customer Engineer", "Recruiter",
+]
+
+# Keep roles whose location mentions one of these...
+locations = ["New York", "NYC", "Brooklyn", "Manhattan", "Jersey City", "Hoboken", "Newark"]
+# ...or that are marked remote.
+include_remote = true
+
+# A role passes only if its title or description mentions one of these (free check).
+domain_keywords = [
+  "security", "cybersecurity", "AI", "artificial intelligence", "machine learning", "LLM", "LLMs",
+  "generative AI", "GRC", "governance", "compliance", "risk", "SOC 2", "ISO 27001", "FedRAMP",
+  "identity", "zero trust", "threat", "privacy",
+]
+# Skip postings older than this many days (when the job board gives a date).
+max_age_days = 30
+
+# true = drop roles whose posting rules out visa sponsorship.
+needs_sponsorship = true
+# Optional CSV of employers with past H-1B approvals (see README). Adds a ranking nudge.
+# sponsor_history_csv = "h1b_employers.csv"
+
+# --- Cost controls -------------------------------------------------------------------------
+# Hard monthly cap in US dollars. The run stops calling Claude before it would go over.
+monthly_budget_usd = 15.0
+# Stage 1: cheap triage of every role that passed the free filters (about $0.001 each).
+triage_model = "claude-haiku-5-5"
+max_to_triage = 60
+min_triage_score = 50
+# Stage 2: full scoring of the best triaged roles only (about $0.03 each through the Batch API).
+score_model = "claude-opus-5-5"
+max_to_score = 10
+use_batch = true        # half price; results usually arrive within minutes, at most an hour here
+
+# --- Shortlist -----------------------------------------------------------------------------
+min_score = 60          # hide roles that score below this
+shortlist_size = 20     # most roles to send per day
+
+# Companies to watch. ats = greenhouse | lever | ashby; slug = the name in the careers URL,
+# e.g. job-boards.greenhouse.io/<slug>, jobs.lever.co/<slug>, jobs.ashbyhq.com/<slug>.
+# Run `ajs check-companies` and fix any slug that fails; a failing company only logs a warning.
+
+# AI
+[[companies]]
+name = "Anthropic"
+ats = "greenhouse"
+slug = "anthropic"
+
+[[companies]]
+name = "OpenAI"
+ats = "ashby"
+slug = "openai"
+
+[[companies]]
+name = "Scale AI"
+ats = "greenhouse"
+slug = "scaleai"
+
+[[companies]]
+name = "Databricks"
+ats = "greenhouse"
+slug = "databricks"
+
+[[companies]]
+name = "Glean"
+ats = "greenhouse"
+slug = "gleanwork"
+
+[[companies]]
+name = "Cohere"
+ats = "ashby"
+slug = "cohere"
+
+[[companies]]
+name = "Sierra"
+ats = "ashby"
+slug = "sierra"
+
+[[companies]]
+name = "Palantir"
+ats = "lever"
+slug = "palantir"
+
+# Security
+[[companies]]
+name = "Cloudflare"
+ats = "greenhouse"
+slug = "cloudflare"
+
+[[companies]]
+name = "Okta"
+ats = "greenhouse"
+slug = "okta"
+
+[[companies]]
+name = "Datadog"
+ats = "greenhouse"
+slug = "datadog"
+
+[[companies]]
+name = "Wiz"
+ats = "greenhouse"
+slug = "wizinc"
+
+[[companies]]
+name = "Abnormal Security"
+ats = "greenhouse"
+slug = "abnormalsecurity"
+
+[[companies]]
+name = "Snyk"
+ats = "greenhouse"
+slug = "snyk"
+
+[[companies]]
+name = "MongoDB"
+ats = "greenhouse"
+slug = "mongodb"
+
+# GRC and compliance
+[[companies]]
+name = "Vanta"
+ats = "ashby"
+slug = "vanta"
+
+[[companies]]
+name = "Drata"
+ats = "ashby"
+slug = "drata"
+
+[[companies]]
+name = "AuditBoard"
+ats = "greenhouse"
+slug = "auditboard"

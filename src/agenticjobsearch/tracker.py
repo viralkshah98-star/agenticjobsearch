@@ -18,17 +18,26 @@ def to_row(report: FitReport, source: str, status: str = "Scored") -> list[str]:
             report.verdict, src, status, report.summary]
 
 
-def log_csv(path: Path, row: list[str]) -> None:
+def log_csv(path: Path, row: list[str], header: list[str] = HEADER) -> None:
+    log_csv_rows(path, [row], header)
+
+
+def log_csv_rows(path: Path, rows: list[list[str]], header: list[str] = HEADER) -> None:
     new = not path.exists()
     with path.open("a", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         if new:
-            writer.writerow(HEADER)
-        writer.writerow(row)
+            writer.writerow(header)
+        writer.writerows(rows)
 
 
 def log_sheet(row: list[str], sheet_id: str | None = None, tab: str | None = None) -> str:
-    """Append a row to a Google Sheet using a service account. Returns the sheet URL."""
+    return log_sheet_rows([row], HEADER, sheet_id, tab)
+
+
+def log_sheet_rows(rows: list[list[str]], header: list[str], sheet_id: str | None = None,
+                   tab: str | None = None) -> str:
+    """Append rows to a Google Sheet using a service account. Returns the sheet URL."""
     try:
         import gspread
     except ImportError as exc:  # pragma: no cover
@@ -45,7 +54,8 @@ def log_sheet(row: list[str], sheet_id: str | None = None, tab: str | None = Non
     try:
         ws = sh.worksheet(tab)
     except gspread.WorksheetNotFound:
-        ws = sh.add_worksheet(title=tab, rows=1000, cols=len(HEADER))
-        ws.append_row(HEADER)
-    ws.append_row(row, value_input_option="USER_ENTERED")
+        ws = sh.add_worksheet(title=tab, rows=1000, cols=len(header))
+        ws.append_row(header)
+    if rows:
+        ws.append_rows(rows, value_input_option="USER_ENTERED")
     return sh.url

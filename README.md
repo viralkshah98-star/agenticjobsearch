@@ -4,14 +4,15 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-A small command-line tool that uses Claude to do the two most repetitive parts of a job search:
+A small command-line tool that uses Claude to do the most repetitive parts of a job search:
 
-1. **Score fit.** Compare your resume with a job description, requirement by requirement, and get an honest 0 to 100 score with the evidence behind it.
-2. **Draft outreach.** Write a short LinkedIn note, LinkedIn message, or email to a hiring manager that leads with your most relevant experience.
+1. **Find and rank roles.** Pull open roles from your target companies' career pages, filter by title, location and visa sponsorship, then rank them by how well they fit your resume.
+2. **Score fit.** Compare your resume with a job description, requirement by requirement, and get an honest 0 to 100 score with the evidence behind it.
+3. **Draft outreach.** Write a short LinkedIn note, LinkedIn message, or email to a hiring manager that leads with your most relevant experience.
 
 It can also log each scored role to a local CSV or a Google Sheet, so your tracker stays current without copy-and-paste.
 
-> **What it does not do:** it doesn't apply to jobs, send messages, or scrape job boards. Every draft is for you to review and send yourself.
+> **What it does not do:** it doesn't apply to jobs, send messages, or scrape LinkedIn or Indeed (their terms forbid it). Search reads the public job feeds that Greenhouse, Lever and Ashby publish for each company's careers page. Every draft is for you to review and send yourself.
 
 ## Example
 
@@ -43,6 +44,23 @@ Saved to out/example-ai-co--forward-deployed-engineer.md
 
 ## How it works
 
+### Search and rank
+
+```mermaid
+flowchart LR
+    C[search.toml<br/>titles, locations,<br/>visa needs, budget] --> F
+    F["Fetch open roles<br/>Greenhouse / Lever / Ashby<br/>public JSON feeds"] --> P["Free filters<br/>title, location, domain,<br/>freshness, dedup, seen"]
+    P --> V["Sponsorship check (free)<br/>posting text + optional<br/>H-1B history CSV"]
+    V --> T["Triage (cheap)<br/>Claude Haiku<br/>~$0.001 per role"]
+    T --> S["Full score (top 10)<br/>Claude Opus, Batch API<br/>~$0.03 per role"]
+    S --> RK[Rank + pick resume track]
+    RK --> OUT["Daily Shortlist tab<br/>+ email digest"]
+```
+
+**What it costs.** You pay only for roles that pass the free filters, and never twice for the same role, because triage and scores are cached by posting URL. A cheap model triages every survivor; only the best `max_to_score` (default 10) get a full review, sent through the Batch API at half price. A monthly cap (`monthly_budget_usd`, default $15) is checked before every call, and each run reports what it spent. Expect roughly $5 to $12 a month for a daily run. Set a spend limit in the [Anthropic Console](https://console.anthropic.com) as a backstop.
+
+### Score and outreach for one role
+
 ```mermaid
 flowchart LR
     R[Resume<br/>PDF / MD / TXT] --> L[Loaders<br/>text extraction]
@@ -65,8 +83,13 @@ Design choices:
 
 | File | Purpose |
 |---|---|
-| `cli.py` | Commands: `score`, `outreach`, `run` |
-| `claude.py` | One wrapper around the Anthropic SDK |
+| `cli.py` | Commands: `search`, `check-companies`, `score`, `outreach`, `run` |
+| `search.py` | Config, free filters, triage, scoring, cache, ranking |
+| `budget.py` | Monthly spending cap |
+| `shortlist.py` | Daily Shortlist sheet tab and email digest |
+| `sources.py` | Greenhouse, Lever and Ashby job feed readers |
+| `sponsorship.py` | Visa sponsorship signals from postings and H-1B history |
+| `claude.py` | One wrapper around the Anthropic SDK, including batches and cost |
 | `prompts.py` | All prompts, in one place |
 | `models.py` | Pydantic schemas for Claude's output |
 | `loaders.py` | PDF, text, URL and stdin input |
@@ -93,6 +116,30 @@ export ANTHROPIC_API_KEY=sk-ant-...  # or an API key from console.anthropic.com
 The default model is `claude-opus-5-5`. Set `AJS_MODEL` to use another one.
 
 ## Usage
+
+### Find and rank roles
+
+```bash
+cp search.example.toml search.toml   # edit titles, locations, companies
+ajs check-companies                  # confirm each company's job feed answers
+ajs search --dry-run                 # free: fetch + filter, no Claude calls
+ajs search --resume resume.pdf --resume-grc resume_grc.pdf --log-csv ranked.csv
+```
+
+Example output:
+
+```text
+| # | Score | Track | Company | Role | Location | Visa | Link |
+|---|---|---|---|---|---|---|---|
+| 1 | 88 strong | security | ExampleCo | Forward Deployed Engineer | New York, NY | not mentioned (H-1B history: 140) | https://... |
+| 2 | 79 good | grc | Acme AI | GRC Lead | Remote (US) | offered | https://... |
+```
+
+To add a company, open its careers page and look at the job links. `job-boards.greenhouse.io/acme` means `ats = "greenhouse"`, `slug = "acme"`; `jobs.lever.co/acme` is Lever; `jobs.ashbyhq.com/acme` is Ashby. Companies on Workday or their own systems aren't supported yet.
+
+**Visa sponsorship.** With `needs_sponsorship = true`, roles whose posting says "unable to sponsor", "without sponsorship", "US citizens only" or requires a clearance are dropped, both by a free text check and by Claude when it scores. Most postings say nothing either way, so for a stronger signal, download employer data from the [USCIS H-1B Employer Data Hub](https://www.uscis.gov/tools/reports-and-studies/h-1b-employer-data-hub) as CSV and set `sponsor_history_csv`. Companies with past approvals get a small ranking boost and the count is shown next to each role. A posting's silence is not a promise, so confirm with the recruiter.
+
+### One role at a time
 
 ```bash
 # Score only
@@ -134,7 +181,33 @@ export AJS_SHEET_TAB=Applications    # created with headers if missing
 ajs run --resume resume.pdf --job job.txt --log-sheet
 ```
 
-Each run appends: `Date, Company, Role, Score, Verdict, Source, Status, Summary`.
+`run` appends `Date, Company, Role, Score, Verdict, Source, Status, Summary` to `AJS_SHEET_TAB`. `search --log-sheet` appends ranked roles to a tab named `Search results`.
+
+## Daily run with GitHub Actions
+
+[`.github/workflows/daily-search.yml`](.github/workflows/daily-search.yml) runs the search every weekday at 6:30 AM New York time (7:30 AM during daylight time). It adds new roles to a **Daily Shortlist** tab in your Google Sheet, with columns for your Apply / Skip / Save decision, and emails you a digest. A role is shown only once, so each day's list holds only new roles.
+
+One-time setup, in your repo's **Settings → Secrets and variables → Actions**:
+
+| Name | Type | What to put in it |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | Secret | An API key from [console.anthropic.com](https://console.anthropic.com) |
+| `RESUME_SECURITY` | Secret | Your Security SE / FDE resume as plain text |
+| `RESUME_GRC` | Secret | Optional: your GRC resume as plain text |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | Secret | The whole JSON key of a Google service account (see [Google Sheets logging](#google-sheets-logging-optional)) |
+| `AJS_SHEET_ID` | Variable | The long id in your tracker sheet's URL. Share the sheet with the service account's email as Editor |
+| `AJS_SMTP_USER` | Secret | The Gmail address that sends the digest |
+| `AJS_SMTP_PASSWORD` | Secret | A Gmail [app password](https://myaccount.google.com/apppasswords) (needs 2-Step Verification), not your normal password |
+| `AJS_DIGEST_TO` | Secret | Optional: where to send the digest (defaults to `AJS_SMTP_USER`) |
+| `AJS_CONFIG` | Variable | Optional: another config file in the repo (defaults to `search.example.toml`) |
+
+Then open **Actions → Daily job search → Run workflow**. Tick *dry run* first to check the job feeds for free, then run it for real. Skip the sheet or email secrets and that step is skipped.
+
+Notes:
+
+- Logs of a public repo are public, so the workflow runs with `--quiet` and logs counts and cost only. Resumes and keys stay in encrypted secrets, and the score cache lives in the Actions cache, which isn't public.
+- GitHub pauses scheduled workflows after 60 days without commits to the repo; re-enable it from the Actions tab.
+- The same pipeline runs locally: `ajs search --config search.toml --resume resume.md --resume-grc resume_grc.md --shortlist --email`.
 
 ## Privacy
 
@@ -151,7 +224,9 @@ pytest -q        # offline tests; no API key needed
 
 ## Roadmap
 
-- Batch mode: score a folder of saved postings and rank them
+- Workday and SmartRecruiters feeds
+- Learn from your Apply / Skip decisions in the Daily Shortlist tab
+- LinkedIn job-alert emails as a source (parsed from Gmail, no scraping)
 - Follow-up reminders from the tracker's Status column
 - An MCP server so the same tools work inside Claude Desktop
 
