@@ -1,0 +1,85 @@
+# Runs the job search every weekday morning, writes new roles to the "Daily Shortlist" tab of
+# your Google Sheet, and emails you a digest. Setup steps are in the README ("Daily run").
+#
+# Privacy: logs on a public repo are public, so the run uses --quiet and prints counts only.
+# Resumes, keys and the score cache never appear in the repo or the logs.
+name: Daily job search
+
+on:
+  schedule:
+    # 11:30 UTC = 6:30 AM in New York during standard time (7:30 AM during daylight time).
+    # GitHub may start scheduled runs a few minutes late.
+    - cron: "30 11 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Fetch and filter only (no Claude calls, no sheet or email)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-search
+  cancel-in-progress: false
+
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      AJS_SHEET_ID: ${{ vars.AJS_SHEET_ID }}
+      AJS_SMTP_USER: ${{ secrets.AJS_SMTP_USER }}
+      AJS_SMTP_PASSWORD: ${{ secrets.AJS_SMTP_PASSWORD }}
+      AJS_DIGEST_TO: ${{ secrets.AJS_DIGEST_TO }}
+      CONFIG: ${{ vars.AJS_CONFIG || 'search.example.toml' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[sheets]"
+
+      # Score cache, monthly spend ledger and the list of roles already sent to you.
+      - uses: actions/cache/restore@v4
+        with:
+          path: .ajs-state
+          key: ajs-state-${{ github.run_id }}
+          restore-keys: ajs-state-
+
+      - name: Write secrets to temporary files
+        env:
+          RESUME_SECURITY: ${{ secrets.RESUME_SECURITY }}
+          RESUME_GRC: ${{ secrets.RESUME_GRC }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          umask 077
+          printf '%s' "$RESUME_SECURITY" > "$RUNNER_TEMP/resume_security.md"
+          printf '%s' "$RESUME_GRC" > "$RUNNER_TEMP/resume_grc.md"
+          printf '%s' "$GOOGLE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+
+      - name: Search, rank and deliver
+        run: |
+          args=(search --config "$CONFIG" --quiet --state-dir .ajs-state)
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            args+=(--dry-run)
+          else
+            args+=(--resume "$RUNNER_TEMP/resume_security.md")
+            [ -s "$RUNNER_TEMP/resume_grc.md" ] && args+=(--resume-grc "$RUNNER_TEMP/resume_grc.md")
+            [ -n "$AJS_SHEET_ID" ] && [ -s "$RUNNER_TEMP/sa.json" ] && args+=(--shortlist)
+            [ -n "$AJS_SMTP_USER" ] && args+=(--email)
+          fi
+          ajs "${args[@]}"
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .ajs-state
+          key: ajs-state-${{ github.run_id }}
+
+      - name: Remove temporary secret files
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/resume_*.md "$RUNNER_TEMP/sa.json"

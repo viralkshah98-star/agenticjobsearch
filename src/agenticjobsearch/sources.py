@@ -8,12 +8,13 @@ avoids scraping job boards such as LinkedIn or Indeed, whose terms forbid it.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 import httpx
 
 from .loaders import html_to_text
 
-UA = {"User-Agent": "agenticjobsearch/0.2"}
+UA = {"User-Agent": "agenticjobsearch/0.3"}
 
 
 @dataclass
@@ -46,8 +47,16 @@ def _greenhouse(c: Company, client: httpx.Client) -> list[Job]:
         loc = (j.get("location") or {}).get("name", "")
         jobs.append(Job(c.name, j.get("title", ""), loc, j.get("absolute_url", ""),
                         html_to_text(html_to_text(j.get("content", ""))),  # content is HTML-escaped HTML
-                        remote="remote" in loc.lower(), posted=j.get("updated_at", "")[:10]))
+                        remote="remote" in loc.lower(),
+                        posted=(j.get("first_published") or j.get("updated_at") or "")[:10]))
     return jobs
+
+
+def _ms_date(ms) -> str:
+    try:
+        return datetime.fromtimestamp(int(ms) / 1000, tz=timezone.utc).date().isoformat()
+    except (TypeError, ValueError):
+        return ""
 
 
 def _lever(c: Company, client: httpx.Client) -> list[Job]:
@@ -60,7 +69,8 @@ def _lever(c: Company, client: httpx.Client) -> list[Job]:
         desc = "\n\n".join(filter(None, [j.get("descriptionPlain", ""), lists, j.get("additionalPlain", "")]))
         loc = cats.get("location", "") or ", ".join(cats.get("allLocations", []) or [])
         jobs.append(Job(c.name, j.get("text", ""), loc, j.get("hostedUrl", ""), desc,
-                        remote=j.get("workplaceType") == "remote" or "remote" in loc.lower()))
+                        remote=j.get("workplaceType") == "remote" or "remote" in loc.lower(),
+                        posted=_ms_date(j.get("createdAt"))))
     return jobs
 
 

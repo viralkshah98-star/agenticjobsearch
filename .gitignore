@@ -14,3 +14,7 @@ service_account*.json
 *.credentials.json
 out/
 applications.csv
+.ajs-state/
+.ajs-cache.json
+search.toml
+resume*.txt

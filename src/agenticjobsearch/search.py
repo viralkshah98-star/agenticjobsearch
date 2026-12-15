@@ -1,4 +1,13 @@
-"""`ajs search`: fetch roles, filter cheaply, score the best matches with Claude, rank."""
+"""`ajs search`: fetch roles, filter for free, triage cheaply, score the best with Claude, rank.
+
+Cost control, in order:
+1. Free filters: title, location, domain keywords, freshness, visa sponsorship, dedup, and
+   roles you have already seen. Most postings stop here.
+2. Triage: a small, cheap model (Claude Haiku) takes a quick look at each survivor.
+3. Full scoring: only the top `max_to_score` triaged roles get a full review, through the
+   Batch API at half price. Every result is cached, so a role is never paid for twice.
+4. A monthly budget cap is checked before every call.
+"""
 
 from __future__ import annotations
 
@@ -6,8 +15,10 @@ import json
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, field
+from datetime import date, timedelta
 from pathlib import Path
+from typing import Callable
 
 import httpx
 
@@ -17,56 +28,98 @@ except ModuleNotFoundError:  # Python 3.10
     import tomli as tomllib
 
 from . import sponsorship
-from .models import FitReport
+from .budget import Budget
+from .models import FitReport, Triage
 from .sources import UA, Company, Job, fetch_company
+
+# Rough per-call costs used to decide whether the next call fits under the budget.
+EST_TRIAGE_USD = 0.003
+EST_SCORE_USD = 0.05
+
+DEFAULT_DOMAIN_KEYWORDS = [
+    "security", "cybersecurity", "AI", "artificial intelligence", "machine learning", "LLM", "LLMs",
+    "generative AI", "GRC", "governance", "compliance", "risk", "SOC 2", "ISO 27001", "FedRAMP",
+    "identity", "zero trust", "threat", "privacy",
+]
 
 
 @dataclass
 class Prefs:
     titles: list[str]
-    exclude_titles: list[str]
-    locations: list[str]
-    include_remote: bool
-    needs_sponsorship: bool
-    sponsor_history_csv: str | None
-    max_to_score: int
-    min_score: int
+    exclude_titles: list[str] = field(default_factory=list)
+    locations: list[str] = field(default_factory=list)
+    include_remote: bool = True
+    domain_keywords: list[str] = field(default_factory=lambda: list(DEFAULT_DOMAIN_KEYWORDS))
+    max_age_days: int = 30
+    needs_sponsorship: bool = False
+    sponsor_history_csv: str | None = None
+    max_to_triage: int = 60
+    min_triage_score: int = 50
+    max_to_score: int = 10
+    min_score: int = 60
+    shortlist_size: int = 20
+    monthly_budget_usd: float = 15.0
+    triage_model: str = "claude-haiku-5-5"
+    score_model: str = "claude-opus-5-5"
+    use_batch: bool = True
 
 
 def load_config(path: str | Path) -> tuple[Prefs, list[Company]]:
     data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
-    s = data.get("search", {})
-    prefs = Prefs(
-        titles=s.get("titles", []),
-        exclude_titles=s.get("exclude_titles", []),
-        locations=s.get("locations", []),
-        include_remote=s.get("include_remote", True),
-        needs_sponsorship=s.get("needs_sponsorship", False),
-        sponsor_history_csv=s.get("sponsor_history_csv"),
-        max_to_score=s.get("max_to_score", 20),
-        min_score=s.get("min_score", 0),
-    )
+    s = dict(data.get("search", {}))
+    known = Prefs.__dataclass_fields__
+    unknown = sorted(set(s) - set(known))
+    if unknown:
+        raise ValueError(f"{path}: unknown [search] settings: {', '.join(unknown)}")
+    prefs = Prefs(**s) if "titles" in s else None
     companies = [Company(c["name"], c["ats"].lower(), c["slug"]) for c in data.get("companies", [])]
-    if not prefs.titles or not companies:
+    if not prefs or not prefs.titles or not companies:
         raise ValueError(f"{path}: needs [search].titles and at least one [[companies]] entry")
     return prefs, companies
 
 
 def _has(text: str, words: list[str]) -> bool:
-    t = text.lower()
-    return any(re.search(r"\b" + re.escape(w.lower()) + r"\b", t) for w in words)
+    return any(re.search(r"(?<![\w-])" + re.escape(w) + r"(?![\w-])", text, re.IGNORECASE) for w in words)
 
 
-def prefilter(jobs: list[Job], p: Prefs) -> list[Job]:
-    """Keyword filter on title and location. No API calls."""
+def _fresh(posted: str, max_age_days: int, today: date | None = None) -> bool:
+    if not posted or not max_age_days:
+        return True  # unknown dates are kept
+    try:
+        return date.fromisoformat(posted[:10]) >= (today or date.today()) - timedelta(days=max_age_days)
+    except ValueError:
+        return True
+
+
+def prefilter(jobs: list[Job], p: Prefs, today: date | None = None) -> list[Job]:
+    """Free filters on title, location, domain and freshness. No API calls."""
     keep = []
     for j in jobs:
         if not _has(j.title, p.titles) or _has(j.title, p.exclude_titles):
             continue
         if p.locations and not (_has(j.location, p.locations) or (p.include_remote and j.remote)):
             continue
+        if p.domain_keywords and not _has(f"{j.title}\n{j.description}", p.domain_keywords):
+            continue
+        if not _fresh(j.posted, p.max_age_days, today):
+            continue
         keep.append(j)
     return keep
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+
+
+def dedup(jobs: list[Job]) -> list[Job]:
+    """Drop repeats of the same company + title + location (e.g. one role posted twice)."""
+    seen, out = set(), []
+    for j in jobs:
+        key = (_norm(j.company), _norm(j.title), _norm(j.location))
+        if key not in seen:
+            seen.add(key)
+            out.append(j)
+    return out
 
 
 def fetch_all(companies: list[Company]) -> tuple[list[Job], list[str]]:
@@ -91,81 +144,145 @@ class Ranked:
     report: FitReport | None
     posting_signal: str
     h1b_history: int | None
+    triage: Triage | None = None
+
+    @property
+    def track(self) -> str:
+        if self.report:
+            return self.report.resume_track
+        return self.triage.resume_track if self.triage else "security"
 
     @property
     def rank_score(self) -> float:
-        base = self.report.score if self.report else 0
+        base = self.report.score if self.report else (self.triage.score if self.triage else 0)
         if self.h1b_history:  # small nudge for a proven sponsor
             base += 3
         return base
 
 
 class Cache:
-    """Scores are cached by job URL so re-running a search doesn't re-bill old postings."""
+    """Triage and scores are cached by job URL, so re-running never re-bills old postings."""
 
     def __init__(self, path: Path):
-        self.path = path
-        self.data = json.loads(path.read_text()) if path.exists() else {}
+        self.path = Path(path)
+        raw = json.loads(self.path.read_text()) if self.path.exists() else {}
+        if raw and not {"triage", "score"} & set(raw):  # v0.2 cache: {url: FitReport}
+            raw = {"score": raw}
+        self.data = {"triage": raw.get("triage", {}), "score": raw.get("score", {})}
 
-    def get(self, key: str) -> FitReport | None:
-        return FitReport.model_validate(self.data[key]) if key in self.data else None
+    def get(self, kind: str, key: str, model: type):
+        v = self.data[kind].get(key)
+        return model.model_validate(v) if v is not None else None
 
-    def put(self, key: str, r: FitReport) -> None:
-        self.data[key] = r.model_dump()
+    def put(self, kind: str, key: str, value) -> None:
+        self.data[kind][key] = value.model_dump()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(self.data, indent=1))
 
 
-def run_search(config: str, resume: str, scorer, cache_path: Path = Path(".ajs-cache.json"),
-               dry_run: bool = False, log=lambda m: print(m, file=sys.stderr)) -> list[Ranked]:
+def job_text(j: Job) -> str:
+    return f"{j.title}\n{j.company}\n{j.location}\n\n{j.description}"
+
+
+def run_search(config: str, *, triage_fn: Callable[[str], Triage] | None,
+               score_fn: Callable[[dict[str, tuple[str, str]]], dict[str, FitReport]] | None,
+               budget: Budget | None = None, state_dir: Path = Path(".ajs-state"), dry_run: bool = False,
+               exclude_urls: set[str] = frozenset(),
+               log: Callable[[str], None] = lambda m: print(m, file=sys.stderr)) -> list[Ranked]:
+    """Run the whole pipeline and return ranked roles, best first.
+
+    triage_fn(job_text) returns a Triage. score_fn({job_id: (resume_track, job_text)}) returns
+    FitReports by job id. Both are expected to charge `budget` with their real cost.
+    """
     prefs, companies = load_config(config)
     jobs, errors = fetch_all(companies)
     for e in errors:
         log(f"warning: {e}")
-    matched = prefilter(jobs, prefs)
-    log(f"Fetched {len(jobs)} roles from {len(companies) - len(errors)} companies; "
-        f"{len(matched)} match your titles and locations.")
+    matched = dedup(prefilter(jobs, prefs))
+    fresh = [j for j in matched if j.url not in exclude_urls and j.id not in exclude_urls]
+    log(f"Fetched {len(jobs)} roles from {len(companies) - len(errors)} companies; {len(matched)} pass the "
+        f"title, location, domain and freshness filters; {len(matched) - len(fresh)} of those were already shortlisted.")
 
     history = sponsorship.load_sponsor_history(prefs.sponsor_history_csv)
     ranked: list[Ranked] = []
-    for j in matched:
+    for j in fresh:
         sig = sponsorship.posting_signal(j.description)
         if prefs.needs_sponsorship and sig == "not_offered":
             continue
         ranked.append(Ranked(j, None, sig, sponsorship.history_for(j.company, history)))
     if prefs.needs_sponsorship:
-        log(f"{len(matched) - len(ranked)} dropped because the posting rules out visa sponsorship.")
-    if dry_run:
+        log(f"{len(fresh) - len(ranked)} dropped because the posting rules out visa sponsorship.")
+    if dry_run or not ranked:
         return ranked
 
-    cache = Cache(cache_path)
-    # Score cached ones for free, then new ones up to the budget, newest postings first.
-    ranked.sort(key=lambda r: r.job.posted, reverse=True)
-    new = 0
+    cache = Cache(state_dir / "cache.json")
+    ranked.sort(key=lambda r: r.job.posted, reverse=True)  # newest first when the budget runs short
+
+    # Stage 1: cheap triage.
+    todo = []
     for r in ranked:
-        r.report = cache.get(r.job.id)
-        if r.report is None and new < prefs.max_to_score:
-            log(f"Scoring {r.job.company}: {r.job.title}")
-            r.report = scorer(resume, f"{r.job.title}\n{r.job.company}\n{r.job.location}\n\n{r.job.description}")
-            cache.put(r.job.id, r.report)
-            new += 1
-    skipped = sum(r.report is None for r in ranked)
-    if skipped:
-        log(f"{skipped} more matches not scored (max_to_score = {prefs.max_to_score}). Run again to continue.")
+        r.triage = cache.get("triage", r.job.id, Triage)
+        r.report = cache.get("score", r.job.id, FitReport)
+        if r.triage is None and r.report is None:
+            todo.append(r)
+    todo = todo[:prefs.max_to_triage]
+    if budget:
+        fits = int(budget.remaining // EST_TRIAGE_USD)
+        if fits < len(todo):
+            log(f"Monthly budget allows {fits} more triage calls; skipping {len(todo) - fits}.")
+            todo = todo[:fits]
+    if todo and triage_fn:
+        log(f"Triaging {len(todo)} new roles with {prefs.triage_model}.")
+
+        def one(r: Ranked):
+            try:
+                return r, triage_fn(job_text(r.job))
+            except Exception as exc:  # keep going; the role is simply not triaged this run
+                log(f"warning: triage failed for {r.job.company} {r.job.title}: {exc}")
+                return r, None
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for r, t in pool.map(one, todo):
+                if t:
+                    r.triage = t
+                    cache.put("triage", r.job.id, t)
+
+    # Stage 2: full scoring for the best triaged roles only.
+    candidates = [r for r in ranked if r.report is None and r.triage
+                  and r.triage.relevant and r.triage.score >= prefs.min_triage_score]
+    candidates.sort(key=lambda r: r.triage.score, reverse=True)
+    n = prefs.max_to_score
+    if budget:
+        n = min(n, int(budget.remaining // EST_SCORE_USD))
+    if len(candidates) > n:
+        log(f"Fully scoring the top {n} of {len(candidates)} promising roles; the rest wait for the next run.")
+    to_score = candidates[:max(n, 0)]
+    if to_score and score_fn:
+        log(f"Fully scoring {len(to_score)} roles with {prefs.score_model}.")
+        reports = score_fn({r.job.id: (r.triage.resume_track, job_text(r.job)) for r in to_score})
+        for r in to_score:
+            if r.job.id in reports:
+                r.report = reports[r.job.id]
+                cache.put("score", r.job.id, r.report)
+
     out = [r for r in ranked if r.report and r.report.score >= prefs.min_score]
     if prefs.needs_sponsorship:
         out = [r for r in out if r.report.sponsorship != "not_offered"]
-    return sorted(out, key=lambda r: r.rank_score, reverse=True)
+    return sorted(out, key=lambda r: r.rank_score, reverse=True)[:prefs.shortlist_size]
+
+
+def _visa(r: Ranked) -> str:
+    visa = (r.report.sponsorship if r.report else r.posting_signal).replace("_", " ")
+    if r.h1b_history:
+        visa += f" (H-1B history: {r.h1b_history})"
+    return visa
 
 
 def table(rows: list[Ranked]) -> str:
-    lines = ["| # | Score | Company | Role | Location | Visa | Link |", "|---|---|---|---|---|---|---|"]
+    lines = ["| # | Score | Track | Company | Role | Location | Visa | Link |", "|---|---|---|---|---|---|---|---|"]
     for i, r in enumerate(rows, 1):
-        visa = r.report.sponsorship.replace("_", " ") if r.report else r.posting_signal.replace("_", " ")
-        if r.h1b_history:
-            visa += f" (H-1B history: {r.h1b_history})"
         score = f"{r.report.score} {r.report.verdict}" if r.report else "-"
-        lines.append(f"| {i} | {score} | {r.job.company} | {r.job.title} | {r.job.location} | {visa} | {r.job.url} |")
+        lines.append(f"| {i} | {score} | {r.track} | {r.job.company} | {r.job.title} | {r.job.location} "
+                     f"| {_visa(r)} | {r.job.url} |")
     return "\n".join(lines)
 
 
@@ -192,4 +309,4 @@ def check_companies(config: str) -> list[str]:
     return lines
 
 
-__all__ = ["run_search", "table", "check_companies", "to_csv_rows", "SEARCH_HEADER", "asdict"]
+__all__ = ["run_search", "table", "check_companies", "to_csv_rows", "SEARCH_HEADER"]
