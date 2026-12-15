@@ -1,4 +1,4 @@
-"""Command-line entry point: `ajs score | outreach | run`."""
+"""Command-line entry point: `ajs search | score | outreach | run | check-companies`."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import __version__, prompts, render, tracker
+from . import __version__, prompts, render, search, tracker
 from .claude import ClaudeError, ask
 from .loaders import load_text
 from .models import FitReport, Outreach
@@ -63,12 +63,39 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--channel", choices=CHANNELS, default="linkedin-message")
         sp.add_argument("--to", default="the hiring manager", help="Who the message is for")
         sp.add_argument("--notes", help="Extra context, e.g. a referral or shared connection")
+    sp = sub.add_parser("search", help="Find roles at your target companies and rank them by fit")
+    sp.add_argument("--config", default="search.toml", help="Search settings and company list (TOML)")
+    sp.add_argument("--resume", required=True, help="Resume as .pdf, .md or .txt")
+    sp.add_argument("--dry-run", action="store_true", help="Fetch and filter only; no Claude calls")
+    sp.add_argument("--log-csv", metavar="PATH", help="Write ranked roles to a CSV")
+    sp.add_argument("--log-sheet", action="store_true", help="Append ranked roles to your Google Sheet")
+    sp = sub.add_parser("check-companies", help="Check that each company's job board can be reached")
+    sp.add_argument("--config", default="search.toml")
     return p
+
+
+def _search(args: argparse.Namespace) -> None:
+    resume = "" if args.dry_run else load_text(args.resume)
+    rows = search.run_search(args.config, resume, score, dry_run=args.dry_run)
+    print(search.table(rows))
+    csv_rows = search.to_csv_rows(rows)
+    if args.log_csv:
+        tracker.log_csv_rows(Path(args.log_csv), csv_rows, search.SEARCH_HEADER)
+        print(f"Wrote {len(rows)} roles to {args.log_csv}", file=sys.stderr)
+    if args.log_sheet:
+        url = tracker.log_sheet_rows(csv_rows, search.SEARCH_HEADER, tab="Search results")
+        print(f"Logged to Google Sheet: {url}", file=sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.cmd == "check-companies":
+            print("\n".join(search.check_companies(args.config)))
+            return 0
+        if args.cmd == "search":
+            _search(args)
+            return 0
         resume, job = load_text(args.resume), load_text(args.job)
         report = score(resume, job)
         text = render.report_md(report)

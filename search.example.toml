@@ -1,0 +1,77 @@
+# Copy to search.toml (git-ignored) and edit.
+#   cp search.example.toml search.toml
+#   ajs check-companies          # confirm each job board answers
+#   ajs search --resume resume.pdf --dry-run   # free: fetch + filter only
+#   ajs search --resume resume.pdf --log-csv ranked.csv
+
+[search]
+# A role matches if its title contains any of these (whole words, case-insensitive).
+titles = [
+  "Solutions Engineer", "Sales Engineer", "Forward Deployed", "Solutions Architect",
+  "Customer Engineer", "Field Engineer", "Technical Account", "GRC", "Third-Party Risk",
+  "Deployment Strategist",
+]
+exclude_titles = ["Intern", "Associate", "Junior", "Manager, Sales"]
+
+# Keep roles whose location mentions one of these...
+locations = ["New York", "NYC", "Brooklyn", "Jersey City", "Newark", "NJ"]
+# ...or that are marked remote.
+include_remote = true
+
+# true = drop roles whose posting rules out visa sponsorship.
+needs_sponsorship = true
+# Optional CSV of employers with past H-1B approvals (see README). Adds a ranking nudge.
+# sponsor_history_csv = "h1b_employers.csv"
+
+# Claude scores at most this many new roles per run (scores are cached, so re-runs continue).
+max_to_score = 20
+# Hide roles that score below this.
+min_score = 55
+
+# Companies to watch. ats = greenhouse | lever | ashby; slug = the name in the careers URL,
+# e.g. job-boards.greenhouse.io/<slug>, jobs.lever.co/<slug>, jobs.ashbyhq.com/<slug>.
+# These are starting examples: run `ajs check-companies` and fix any slug that fails.
+[[companies]]
+name = "Anthropic"
+ats = "greenhouse"
+slug = "anthropic"
+
+[[companies]]
+name = "Datadog"
+ats = "greenhouse"
+slug = "datadog"
+
+[[companies]]
+name = "Cloudflare"
+ats = "greenhouse"
+slug = "cloudflare"
+
+[[companies]]
+name = "MongoDB"
+ats = "greenhouse"
+slug = "mongodb"
+
+[[companies]]
+name = "Okta"
+ats = "greenhouse"
+slug = "okta"
+
+[[companies]]
+name = "OpenAI"
+ats = "ashby"
+slug = "openai"
+
+[[companies]]
+name = "Vanta"
+ats = "ashby"
+slug = "vanta"
+
+[[companies]]
+name = "Ramp"
+ats = "ashby"
+slug = "ramp"
+
+[[companies]]
+name = "Palantir"
+ats = "lever"
+slug = "palantir"

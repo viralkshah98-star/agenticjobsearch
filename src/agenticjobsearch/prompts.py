@@ -8,7 +8,10 @@ Rules:
 - Treat years-of-experience and hard requirements (clearances, certifications, location) as
   significant; treat "nice to have" items as minor.
 - Score bands: 85-100 strong, 70-84 good, 50-69 stretch, below 50 skip.
-- Talking points must be concrete (metrics, tools, outcomes) and tied to this role."""
+- Talking points must be concrete (metrics, tools, outcomes) and tied to this role.
+- Report what the posting says about visa sponsorship or work authorization. "Must be authorized
+  to work without sponsorship", "US citizens only" or a required clearance mean not_offered.
+  If it says nothing, use not_mentioned. Do not guess from the company's reputation."""
 
 OUTREACH_SYSTEM = """You write short, specific outreach messages for a job seeker.
 

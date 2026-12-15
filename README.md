@@ -4,14 +4,15 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-A small command-line tool that uses Claude to do the two most repetitive parts of a job search:
+A small command-line tool that uses Claude to do the most repetitive parts of a job search:
 
-1. **Score fit.** Compare your resume with a job description, requirement by requirement, and get an honest 0 to 100 score with the evidence behind it.
-2. **Draft outreach.** Write a short LinkedIn note, LinkedIn message, or email to a hiring manager that leads with your most relevant experience.
+1. **Find and rank roles.** Pull open roles from your target companies' career pages, filter by title, location and visa sponsorship, then rank them by how well they fit your resume.
+2. **Score fit.** Compare your resume with a job description, requirement by requirement, and get an honest 0 to 100 score with the evidence behind it.
+3. **Draft outreach.** Write a short LinkedIn note, LinkedIn message, or email to a hiring manager that leads with your most relevant experience.
 
 It can also log each scored role to a local CSV or a Google Sheet, so your tracker stays current without copy-and-paste.
 
-> **What it does not do:** it doesn't apply to jobs, send messages, or scrape job boards. Every draft is for you to review and send yourself.
+> **What it does not do:** it doesn't apply to jobs, send messages, or scrape LinkedIn or Indeed (their terms forbid it). Search reads the public job feeds that Greenhouse, Lever and Ashby publish for each company's careers page. Every draft is for you to review and send yourself.
 
 ## Example
 
@@ -43,6 +44,24 @@ Saved to out/example-ai-co--forward-deployed-engineer.md
 
 ## How it works
 
+### Search and rank
+
+```mermaid
+flowchart LR
+    C[search.toml<br/>titles, locations,<br/>visa needs, companies] --> F
+    F["Fetch open roles<br/>Greenhouse / Lever / Ashby<br/>public JSON feeds"] --> P["Prefilter (free)<br/>title + location keywords"]
+    P --> V["Sponsorship check (free)<br/>posting text + optional<br/>H-1B history CSV"]
+    V --> K{Cached?}
+    K -->|yes| RK
+    K -->|no, up to max_to_score| S["Claude scores fit<br/>+ reads sponsorship"]
+    S --> RK[Rank by score]
+    RK --> OUT[Table / CSV / Google Sheet]
+```
+
+Only roles that survive the free filters reach Claude, and each score is cached by posting URL, so a daily re-run only pays for new postings.
+
+### Score and outreach for one role
+
 ```mermaid
 flowchart LR
     R[Resume<br/>PDF / MD / TXT] --> L[Loaders<br/>text extraction]
@@ -65,7 +84,10 @@ Design choices:
 
 | File | Purpose |
 |---|---|
-| `cli.py` | Commands: `score`, `outreach`, `run` |
+| `cli.py` | Commands: `search`, `check-companies`, `score`, `outreach`, `run` |
+| `search.py` | Config, prefilter, scoring budget, cache, ranking |
+| `sources.py` | Greenhouse, Lever and Ashby job feed readers |
+| `sponsorship.py` | Visa sponsorship signals from postings and H-1B history |
 | `claude.py` | One wrapper around the Anthropic SDK |
 | `prompts.py` | All prompts, in one place |
 | `models.py` | Pydantic schemas for Claude's output |
@@ -93,6 +115,30 @@ export ANTHROPIC_API_KEY=sk-ant-...  # or an API key from console.anthropic.com
 The default model is `claude-opus-5-5`. Set `AJS_MODEL` to use another one.
 
 ## Usage
+
+### Find and rank roles
+
+```bash
+cp search.example.toml search.toml   # edit titles, locations, companies
+ajs check-companies                  # confirm each company's job feed answers
+ajs search --resume resume.pdf --dry-run          # free: fetch + filter, no Claude calls
+ajs search --resume resume.pdf --log-csv ranked.csv
+```
+
+Example output:
+
+```text
+| # | Score | Company | Role | Location | Visa | Link |
+|---|---|---|---|---|---|---|
+| 1 | 88 strong | ExampleCo | Forward Deployed Engineer | New York, NY | not mentioned (H-1B history: 140) | https://... |
+| 2 | 79 good | Acme AI | Senior Solutions Engineer | Remote (US) | offered | https://... |
+```
+
+To add a company, open its careers page and look at the job links. `job-boards.greenhouse.io/acme` means `ats = "greenhouse"`, `slug = "acme"`; `jobs.lever.co/acme` is Lever; `jobs.ashbyhq.com/acme` is Ashby. Companies on Workday or their own systems aren't supported yet.
+
+**Visa sponsorship.** With `needs_sponsorship = true`, roles whose posting says "unable to sponsor", "without sponsorship", "US citizens only" or requires a clearance are dropped, both by a free text check and by Claude when it scores. Most postings say nothing either way, so for a stronger signal, download employer data from the [USCIS H-1B Employer Data Hub](https://www.uscis.gov/tools/reports-and-studies/h-1b-employer-data-hub) as CSV and set `sponsor_history_csv`. Companies with past approvals get a small ranking boost and the count is shown next to each role. A posting's silence is not a promise, so confirm with the recruiter.
+
+### One role at a time
 
 ```bash
 # Score only
@@ -134,7 +180,7 @@ export AJS_SHEET_TAB=Applications    # created with headers if missing
 ajs run --resume resume.pdf --job job.txt --log-sheet
 ```
 
-Each run appends: `Date, Company, Role, Score, Verdict, Source, Status, Summary`.
+`run` appends `Date, Company, Role, Score, Verdict, Source, Status, Summary` to `AJS_SHEET_TAB`. `search --log-sheet` appends ranked roles to a tab named `Search results`.
 
 ## Privacy
 
@@ -151,7 +197,8 @@ pytest -q        # offline tests; no API key needed
 
 ## Roadmap
 
-- Batch mode: score a folder of saved postings and rank them
+- Workday and SmartRecruiters feeds
+- A scheduled GitHub Action that runs the search daily and posts new matches
 - Follow-up reminders from the tracker's Status column
 - An MCP server so the same tools work inside Claude Desktop
 

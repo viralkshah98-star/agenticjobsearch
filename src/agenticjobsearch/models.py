@@ -22,6 +22,9 @@ class FitReport(BaseModel):
     requirements: list[Requirement]
     talking_points: list[str] = Field(description="Specific resume points to lead with for this role.")
     gaps: list[str] = Field(description="Gaps to address honestly in outreach or interviews.")
+    sponsorship: Literal["offered", "not_offered", "not_mentioned"] = Field(
+        description="What the posting says about visa/H-1B sponsorship or work authorization.")
+    sponsorship_evidence: str = Field(description="Quote from the posting about sponsorship, or empty.")
 
 
 class Outreach(BaseModel):

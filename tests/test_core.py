@@ -19,6 +19,7 @@ REPORT = FitReport(
     ],
     talking_points=["Built an LLM agent that saves ~30 min per SE weekly"],
     gaps=["No Kubernetes experience listed"],
+    sponsorship="not_mentioned", sponsorship_evidence="",
 )
 
 
