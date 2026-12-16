@@ -62,6 +62,7 @@ class Prefs:
     triage_model: str = "claude-haiku-5-5"
     score_model: str = "claude-opus-5-5"
     use_batch: bool = True
+    company_files: list[str] = field(default_factory=list)
 
 
 def load_config(path: str | Path) -> tuple[Prefs, list[Company]]:
@@ -72,10 +73,22 @@ def load_config(path: str | Path) -> tuple[Prefs, list[Company]]:
     if unknown:
         raise ValueError(f"{path}: unknown [search] settings: {', '.join(unknown)}")
     prefs = Prefs(**s) if "titles" in s else None
-    companies = [Company(c["name"], c["ats"].lower(), c["slug"]) for c in data.get("companies", [])]
+    companies = _companies(data.get("companies", []))
+    for extra in (prefs.company_files if prefs else []):
+        f = Path(path).parent / extra
+        if f.exists():
+            companies += _companies(tomllib.loads(f.read_text(encoding="utf-8")).get("companies", []))
+        else:
+            print(f"warning: company file {f} not found; run `ajs discover-companies`", file=sys.stderr)
+    seen: set[tuple[str, str]] = set()
+    companies = [c for c in companies if (c.ats, c.slug.lower()) not in seen and not seen.add((c.ats, c.slug.lower()))]
     if not prefs or not prefs.titles or not companies:
         raise ValueError(f"{path}: needs [search].titles and at least one [[companies]] entry")
     return prefs, companies
+
+
+def _companies(entries: list[dict]) -> list[Company]:
+    return [Company(c["name"], c["ats"].lower(), c["slug"], c.get("h1b_filings")) for c in entries]
 
 
 def _has(text: str, words: list[str]) -> bool:
@@ -204,12 +217,13 @@ def run_search(config: str, *, triage_fn: Callable[[str], Triage] | None,
         f"title, location, domain and freshness filters; {len(matched) - len(fresh)} of those were already shortlisted.")
 
     history = sponsorship.load_sponsor_history(prefs.sponsor_history_csv)
+    filings = {c.name: c.h1b_filings for c in companies if c.h1b_filings}
     ranked: list[Ranked] = []
     for j in fresh:
         sig = sponsorship.posting_signal(j.description)
         if prefs.needs_sponsorship and sig == "not_offered":
             continue
-        ranked.append(Ranked(j, None, sig, sponsorship.history_for(j.company, history)))
+        ranked.append(Ranked(j, None, sig, sponsorship.history_for(j.company, history) or filings.get(j.company)))
     if prefs.needs_sponsorship:
         log(f"{len(fresh) - len(ranked)} dropped because the posting rules out visa sponsorship.")
     if dry_run or not ranked:

@@ -41,12 +41,17 @@ needs_sponsorship = true
 monthly_budget_usd = 15.0
 # Stage 1: cheap triage of every role that passed the free filters (about $0.001 each).
 triage_model = "claude-haiku-5-5"
-max_to_triage = 60
+max_to_triage = 100
 min_triage_score = 50
 # Stage 2: full scoring of the best triaged roles only (about $0.03 each through the Batch API).
 score_model = "claude-opus-5-5"
 max_to_score = 10
 use_batch = true        # half price; results usually arrive within minutes, at most an hour here
+
+# Extra company lists, read in addition to the [[companies]] below. companies.discovered.toml is
+# built from public H-1B filings by `ajs discover-companies` and refreshed monthly by the
+# "Discover companies" GitHub Action. Remove it here to use only your own list.
+company_files = ["companies.discovered.toml"]
 
 # --- Shortlist -----------------------------------------------------------------------------
 min_score = 60          # hide roles that score below this
@@ -119,16 +124,6 @@ ats = "greenhouse"
 slug = "wizinc"
 
 [[companies]]
-name = "Abnormal Security"
-ats = "greenhouse"
-slug = "abnormalsecurity"
-
-[[companies]]
-name = "Snyk"
-ats = "greenhouse"
-slug = "snyk"
-
-[[companies]]
 name = "MongoDB"
 ats = "greenhouse"
 slug = "mongodb"
@@ -144,7 +139,3 @@ name = "Drata"
 ats = "ashby"
 slug = "drata"
 
-[[companies]]
-name = "AuditBoard"
-ats = "greenhouse"
-slug = "auditboard"

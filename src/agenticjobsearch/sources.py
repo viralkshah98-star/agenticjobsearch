@@ -22,6 +22,7 @@ class Company:
     name: str
     ats: str  # greenhouse | lever | ashby
     slug: str
+    h1b_filings: int | None = None  # from `ajs discover-companies`
 
 
 @dataclass
