@@ -209,6 +209,8 @@ One-time setup, in your repo's **Settings → Secrets and variables → Actions*
 
 Then open **Actions → Daily job search → Run workflow**. Tick *dry run* first to check the job feeds for free, then run it for real. Skip the sheet or email secrets and that step is skipped.
 
+With the Google Sheet connected, each run also reads your **Applications** tab. It skips roles you already track (same link, or the same company with a similar title) and companies whose *H1B Sponsorship* column says "Confirmed no". The Daily Shortlist rows are written under your tab's own column names; any missing column is added at the end.
+
 Notes:
 
 - Logs of a public repo are public, so the workflow runs with `--quiet` and logs counts and cost only. Resumes and keys stay in encrypted secrets, and the score cache lives in the Actions cache, which isn't public.

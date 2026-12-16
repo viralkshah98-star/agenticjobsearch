@@ -64,6 +64,8 @@ class Prefs:
     use_batch: bool = True
     company_files: list[str] = field(default_factory=list)
     linkedin_alerts: bool = False
+    tracker_tab: str = "Applications"
+    skip_confirmed_no_sponsor: bool = True
     linkedin_lookback_days: int = 3
 
 
@@ -106,13 +108,46 @@ def _fresh(posted: str, max_age_days: int, today: date | None = None) -> bool:
         return True
 
 
+_GENERIC_REMOTE = re.compile(
+    r"\b(remote|anywhere|hybrid|usa|u\.?s\.?a?\.?|united states( of america)?|north america|americas|"
+    r"east( coast)?|eastern|et|est|nationwide|work from home|wfh|flexible)\b", re.IGNORECASE)
+
+
+def _generic_remote(location: str) -> bool:
+    """True if any part of a remote location is open US-wide (or US East), not tied to other states."""
+    for part in re.split(r"[;|/]|\bor\b", location or "") or [""]:
+        if not re.sub(r"[\W_]+", "", _GENERIC_REMOTE.sub(" ", part)):
+            return True
+    return False
+
+
+US_STATES = [
+    "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Delaware", "Florida",
+    "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky", "Louisiana", "Maine",
+    "Maryland", "Massachusetts", "Michigan", "Minnesota", "Mississippi", "Missouri", "Montana", "Nebraska",
+    "Nevada", "New Hampshire", "New Mexico", "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon",
+    "Pennsylvania", "Rhode Island", "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah", "Vermont",
+    "Virginia", "Washington", "West Virginia", "Wisconsin", "Wyoming",
+]
+
+
+def _location_ok(j: Job, p: Prefs) -> bool:
+    if _has(j.location, p.locations):
+        return True
+    if not (p.include_remote and j.remote):
+        return False
+    # A remote role limited to named states that aren't yours ("Illinois, USA, Remote; Texas, USA,
+    # Remote") is dropped. A remote role tagged with an office city ("San Francisco") is kept.
+    return _generic_remote(j.location) or not _has(j.location, US_STATES)
+
+
 def prefilter(jobs: list[Job], p: Prefs, today: date | None = None) -> list[Job]:
     """Free filters on title, location, domain and freshness. No API calls."""
     keep = []
     for j in jobs:
         if not _has(j.title, p.titles) or _has(j.title, p.exclude_titles):
             continue
-        if p.locations and not (_has(j.location, p.locations) or (p.include_remote and j.remote)):
+        if p.locations and not _location_ok(j, p):
             continue
         # Roles known only from a LinkedIn alert have no description; triage judges those.
         if p.domain_keywords and j.description and not _has(f"{j.title}\n{j.description}", p.domain_keywords):
@@ -161,6 +196,7 @@ class Ranked:
     posting_signal: str
     h1b_history: int | None
     triage: Triage | None = None
+    boost: int = 0
 
     @property
     def track(self) -> str:
@@ -173,7 +209,7 @@ class Ranked:
         base = self.report.score if self.report else (self.triage.score if self.triage else 0)
         if self.h1b_history:  # small nudge for a proven sponsor
             base += 3
-        return base
+        return base + self.boost
 
 
 class Cache:
@@ -203,7 +239,7 @@ def job_text(j: Job) -> str:
 def run_search(config: str, *, triage_fn: Callable[[str], Triage] | None,
                score_fn: Callable[[dict[str, tuple[str, str]]], dict[str, FitReport]] | None,
                budget: Budget | None = None, state_dir: Path = Path(".ajs-state"), dry_run: bool = False,
-               exclude_urls: set[str] = frozenset(),
+               exclude_urls: set[str] = frozenset(), applied=None,
                log: Callable[[str], None] = lambda m: print(m, file=sys.stderr)) -> list[Ranked]:
     """Run the whole pipeline and return ranked roles, best first.
 
@@ -226,6 +262,15 @@ def run_search(config: str, *, triage_fn: Callable[[str], Triage] | None,
     log(f"Fetched {len(jobs)} roles from {len(companies) - len(errors)} companies; {len(matched)} pass the "
         f"title, location, domain and freshness filters; {len(matched) - len(fresh)} of those were already shortlisted.")
 
+    if applied is not None:
+        before = len(fresh)
+        fresh = [j for j in fresh if not applied.applied(j.company, j.title, j.url)]
+        n_applied = before - len(fresh)
+        if prefs.skip_confirmed_no_sponsor:
+            fresh = [j for j in fresh if not applied.says_no(j.company)]
+        log(f"Tracker: skipped {n_applied} roles you already have in it and {before - n_applied - len(fresh)} at "
+            "companies that told you they can't sponsor.")
+
     history = sponsorship.load_sponsor_history(prefs.sponsor_history_csv)
     filings = {c.name: c.h1b_filings for c in companies if c.h1b_filings}
     ranked: list[Ranked] = []
@@ -233,7 +278,8 @@ def run_search(config: str, *, triage_fn: Callable[[str], Triage] | None,
         sig = sponsorship.posting_signal(j.description)
         if prefs.needs_sponsorship and sig == "not_offered":
             continue
-        ranked.append(Ranked(j, None, sig, sponsorship.history_for(j.company, history) or filings.get(j.company)))
+        ranked.append(Ranked(j, None, sig, sponsorship.history_for(j.company, history) or filings.get(j.company),
+                             boost=5 if applied is not None and applied.says_yes(j.company) else 0))
     if prefs.needs_sponsorship:
         log(f"{len(fresh) - len(ranked)} dropped because the posting rules out visa sponsorship.")
     if dry_run or not ranked:

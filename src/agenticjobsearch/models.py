@@ -31,7 +31,9 @@ class FitReport(BaseModel):
     role: str = Field(description="Job title as written in the posting.")
     score: int = Field(description="Overall fit from 0 to 100.")
     verdict: Literal["strong", "good", "stretch", "skip"]
-    summary: str = Field(description="Two or three sentences explaining the score.")
+    summary: str = Field(description=(
+        "Two short sentences, written to the candidate as 'you': what this role is, then the main "
+        "reason it fits or the biggest gap. Do not recap the candidate's background or name them."))
     requirements: list[Requirement]
     talking_points: list[str] = Field(description="Specific resume points to lead with for this role.")
     gaps: list[str] = Field(description="Gaps to address honestly in outreach or interviews.")
