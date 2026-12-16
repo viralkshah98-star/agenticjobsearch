@@ -75,6 +75,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--quiet", action="store_true", help="Print counts only, not job details (for public CI logs)")
     sp.add_argument("--log-csv", metavar="PATH", help="Write ranked roles to a CSV")
     sp.add_argument("--log-sheet", action="store_true", help="Append ranked roles to a 'Search results' sheet tab")
+    sp = sub.add_parser("discover-companies",
+                        help="Build a company list from public H-1B filings for roles like yours")
+    sp.add_argument("--out", type=Path, default=Path("companies.discovered.toml"))
+    sp.add_argument("--lca", help="LCA disclosure file (.xlsx/.csv) or URL; default: newest from dol.gov")
+    sp.add_argument("--max-employers", type=int, default=600, help="How many top employers to check")
     sp = sub.add_parser("check-companies", help="Check that each company's job board can be reached")
     sp.add_argument("--config", default="search.toml")
     return p
@@ -145,6 +150,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "check-companies":
             print("\n".join(search.check_companies(args.config)))
+            return 0
+        if args.cmd == "discover-companies":
+            from .discover import discover
+            discover(args.out, lca=args.lca, max_employers=args.max_employers)
             return 0
         if args.cmd == "search":
             _search(args)

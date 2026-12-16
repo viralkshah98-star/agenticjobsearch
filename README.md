@@ -86,6 +86,7 @@ Design choices:
 | `cli.py` | Commands: `search`, `check-companies`, `score`, `outreach`, `run` |
 | `search.py` | Config, free filters, triage, scoring, cache, ranking |
 | `budget.py` | Monthly spending cap |
+| `discover.py` | Company list from public H-1B filings |
 | `shortlist.py` | Daily Shortlist sheet tab and email digest |
 | `sources.py` | Greenhouse, Lever and Ashby job feed readers |
 | `sponsorship.py` | Visa sponsorship signals from postings and H-1B history |
@@ -136,6 +137,8 @@ Example output:
 ```
 
 To add a company, open its careers page and look at the job links. `job-boards.greenhouse.io/acme` means `ats = "greenhouse"`, `slug = "acme"`; `jobs.lever.co/acme` is Lever; `jobs.ashbyhq.com/acme` is Ashby. Companies on Workday or their own systems aren't supported yet.
+
+**Grow the company list from H-1B filings.** `ajs discover-companies` downloads the Department of Labor's public [LCA disclosure data](https://www.dol.gov/agencies/eta/foreign-labor/performance) (every H-1B Labor Condition Application), keeps certified filings for Solutions Engineer, Sales Engineer, Forward Deployed, pre-sales and GRC titles, ranks employers by those filings (New York and New Jersey worksites first), and checks which ones have a Greenhouse, Ashby or Lever careers page. The result goes to `companies.discovered.toml`, which the search reads through `company_files`. Every company in it has recently sponsored H-1Bs for a role like yours, and its filing count is shown next to each role. The **Discover companies** GitHub Action refreshes the file on the 3rd of each month, and you can run it any time from the Actions tab. To run it locally: `pip install -e ".[discover]"`, then `ajs discover-companies`.
 
 **Visa sponsorship.** With `needs_sponsorship = true`, roles whose posting says "unable to sponsor", "without sponsorship", "US citizens only" or requires a clearance are dropped, both by a free text check and by Claude when it scores. Most postings say nothing either way, so for a stronger signal, download employer data from the [USCIS H-1B Employer Data Hub](https://www.uscis.gov/tools/reports-and-studies/h-1b-employer-data-hub) as CSV and set `sponsor_history_csv`. Companies with past approvals get a small ranking boost and the count is shown next to each role. A posting's silence is not a promise, so confirm with the recruiter.
 

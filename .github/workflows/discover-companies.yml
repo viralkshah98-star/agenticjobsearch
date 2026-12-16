@@ -1,0 +1,52 @@
+# Rebuilds companies.discovered.toml from the Department of Labor's public H-1B (LCA) filings:
+# employers that sponsored roles like yours and whose careers page is on Greenhouse, Ashby or Lever.
+# The daily search reads that file in addition to the companies in search.example.toml.
+name: Discover companies
+
+on:
+  schedule:
+    - cron: "0 9 3 * *"   # the 3rd of each month, 4 AM New York time
+  workflow_dispatch:
+    inputs:
+      lca_url:
+        description: "Optional: URL of a specific LCA disclosure .xlsx (default: newest on dol.gov)"
+        required: false
+      max_employers:
+        description: "How many top employers to check"
+        default: "600"
+
+permissions:
+  contents: write   # to commit the refreshed list
+
+concurrency:
+  group: discover-companies
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[discover]"
+      - name: Discover companies
+        env:
+          LCA_URL: ${{ inputs.lca_url }}
+          MAX_EMPLOYERS: ${{ inputs.max_employers || '600' }}
+        run: |
+          args=(discover-companies --out companies.discovered.toml --max-employers "$MAX_EMPLOYERS")
+          [ -n "$LCA_URL" ] && args+=(--lca "$LCA_URL")
+          ajs "${args[@]}"
+      - name: Commit the refreshed list
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add companies.discovered.toml
+          if git diff --cached --quiet; then
+            echo "No changes."
+          else
+            git commit -m "Refresh companies.discovered.toml from H-1B filings"
+            git push
+          fi
