@@ -63,6 +63,8 @@ class Prefs:
     score_model: str = "claude-opus-5-5"
     use_batch: bool = True
     company_files: list[str] = field(default_factory=list)
+    linkedin_alerts: bool = False
+    linkedin_lookback_days: int = 3
 
 
 def load_config(path: str | Path) -> tuple[Prefs, list[Company]]:
@@ -112,7 +114,8 @@ def prefilter(jobs: list[Job], p: Prefs, today: date | None = None) -> list[Job]
             continue
         if p.locations and not (_has(j.location, p.locations) or (p.include_remote and j.remote)):
             continue
-        if p.domain_keywords and not _has(f"{j.title}\n{j.description}", p.domain_keywords):
+        # Roles known only from a LinkedIn alert have no description; triage judges those.
+        if p.domain_keywords and j.description and not _has(f"{j.title}\n{j.description}", p.domain_keywords):
             continue
         if not _fresh(j.posted, p.max_age_days, today):
             continue
@@ -211,6 +214,13 @@ def run_search(config: str, *, triage_fn: Callable[[str], Triage] | None,
     jobs, errors = fetch_all(companies)
     for e in errors:
         log(f"warning: {e}")
+    if prefs.linkedin_alerts:
+        from . import linkedin
+        try:
+            with httpx.Client(timeout=30, headers=UA, follow_redirects=True) as client:
+                jobs += linkedin.alert_jobs(companies, client, prefs.linkedin_lookback_days, log)
+        except Exception as exc:  # never let the alert source break the daily run
+            log(f"warning: LinkedIn alerts skipped: {exc}")
     matched = dedup(prefilter(jobs, prefs))
     fresh = [j for j in matched if j.url not in exclude_urls and j.id not in exclude_urls]
     log(f"Fetched {len(jobs)} roles from {len(companies) - len(errors)} companies; {len(matched)} pass the "

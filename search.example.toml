@@ -53,6 +53,12 @@ use_batch = true        # half price; results usually arrive within minutes, at 
 # "Discover companies" GitHub Action. Remove it here to use only your own list.
 company_files = ["companies.discovered.toml"]
 
+# Also read LinkedIn job-alert emails from Gmail (read-only, LinkedIn senders only) and look up
+# each role on the company's own careers page. Uses AJS_SMTP_USER / AJS_SMTP_PASSWORD.
+# Set up saved searches with daily email alerts on LinkedIn first.
+linkedin_alerts = true
+linkedin_lookback_days = 3
+
 # --- Shortlist -----------------------------------------------------------------------------
 min_score = 60          # hide roles that score below this
 shortlist_size = 20     # most roles to send per day
