@@ -59,6 +59,12 @@ company_files = ["companies.discovered.toml"]
 linkedin_alerts = true
 linkedin_lookback_days = 3
 
+# Cross-check with your tracker (needs the Google Sheet set up): skip roles already in this tab
+# (same link, or same company with a similar title), and skip companies whose "H1B Sponsorship"
+# column says "Confirmed no". "Confirmed yes" gives that company's roles a small boost.
+tracker_tab = "Applications"
+skip_confirmed_no_sponsor = true
+
 # --- Shortlist -----------------------------------------------------------------------------
 min_score = 60          # hide roles that score below this
 shortlist_size = 20     # most roles to send per day

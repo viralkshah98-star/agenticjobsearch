@@ -66,16 +66,51 @@ def _worksheet(sheet_id: str | None = None):
     return sh, ws
 
 
+# Other names a column may have in a tracker you set up yourself.
+ALIASES = {"Link": ["JD Link", "URL"], "Position": ["Role", "Title"], "Location": ["Location & Work Mode"],
+           "Sponsorship Signal": ["H1B Sponsorship", "Visa"], "Fit Score": ["Score"]}
+
+
+def _col(header: list[str], name: str) -> int | None:
+    """Index of a column by its name or one of its aliases (case-insensitive)."""
+    lower = [h.strip().lower() for h in header]
+    for n in [name] + ALIASES.get(name, []):
+        if n.lower() in lower:
+            return lower.index(n.lower())
+    return None
+
+
+def align(rows: list[list[str]], header: list[str]) -> tuple[list[str], list[list[str]]]:
+    """Fit our rows to an existing header: matching columns by name, adding any that are missing."""
+    header = list(header) or list(HEADER)
+    for name in HEADER:
+        if _col(header, name) is None:
+            header.append(name)
+    out = []
+    for row in rows:
+        cells = [""] * len(header)
+        for name, value in zip(HEADER, row):
+            cells[_col(header, name)] = value
+        out.append(cells)
+    return header, out
+
+
 def sheet_links(sheet_id: str | None = None) -> set[str]:
     """Links already in the Daily Shortlist tab, so they are not added twice."""
     _, ws = _worksheet(sheet_id)
-    return set(ws.col_values(HEADER.index("Link") + 1)[1:])
+    values = ws.get_all_values()
+    i = _col(values[0], "Link") if values else None
+    return {r[i] for r in values[1:] if i is not None and len(r) > i and r[i]}
 
 
 def write_sheet(rows: list[Ranked], sheet_id: str | None = None) -> str:
     sh, ws = _worksheet(sheet_id)
     if rows:
-        ws.append_rows(to_rows(rows), value_input_option="RAW")
+        current = ws.row_values(1)
+        header, cells = align(to_rows(rows), current)
+        if header != current:
+            ws.update([header], "A1")
+        ws.append_rows(cells, value_input_option="RAW", table_range="A1")
     return sh.url
 
 

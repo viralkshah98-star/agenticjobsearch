@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -117,11 +118,18 @@ def _search(args: argparse.Namespace) -> None:
                 print(f"warning: scoring failed for {k}: {exc}", file=sys.stderr)
         return out
 
+    applied = None
+    if os.environ.get("AJS_SHEET_ID") and os.environ.get("GOOGLE_APPLICATION_CREDENTIALS"):
+        try:
+            applied = tracker.load_applications(tab=prefs.tracker_tab)
+        except Exception as exc:  # the search still runs without the cross-check
+            print(f"warning: could not read your tracker: {exc}", file=sys.stderr)
     seen = shortlist.load_seen(args.state_dir)
     if args.shortlist and not args.dry_run:
         seen |= shortlist.sheet_links()
     rows = search.run_search(args.config, triage_fn=triage_fn, score_fn=score_fn, budget=budget,
-                             state_dir=args.state_dir, dry_run=args.dry_run, exclude_urls=seen)
+                             state_dir=args.state_dir, dry_run=args.dry_run, exclude_urls=seen,
+                             applied=applied)
     spend = (f"Claude cost this run: ${budget.run_spent:.2f}. This month: ${budget.spent:.2f} "
              f"of your ${budget.limit:.2f} cap.")
     print(f"{len(rows)} roles on today's shortlist." if args.quiet else search.table(rows))

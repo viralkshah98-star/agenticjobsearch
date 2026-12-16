@@ -198,3 +198,47 @@ def test_digest_escapes_job_text():
     row = shortlist.to_rows([r], today=date(2026, 12, 15))[0]
     assert row[:3] == ["2026-12-15", "Evil <Co>", "Solutions Engineer"] and row[5] == "88"
     assert len(row) == len(shortlist.HEADER)
+
+
+def test_remote_roles_limited_to_other_states_are_dropped():
+    p = search.Prefs(titles=["Solutions Engineer"], locations=["New York"], domain_keywords=[], max_age_days=0)
+    mk = lambda loc: sources.Job("C", "Solutions Engineer", loc, f"u/{loc}", "d", remote=True)
+    jobs = [mk("Illinois, USA, Remote; Iowa, USA, Remote"), mk("Remote - US"), mk("San Francisco"),
+            mk("Remote, Texas"), mk("Texas; New York, NY")]
+    assert [j.location for j in search.prefilter(jobs, p)] == ["Remote - US", "San Francisco", "Texas; New York, NY"]
+
+
+def test_tracker_cross_check(tmp_path, monkeypatch):
+    from agenticjobsearch.tracker import AppliedIndex
+    idx = AppliedIndex([
+        {"Company": "G", "Position": "Sr. Solutions Engineer", "JD Link": "", "H1B Sponsorship": "Unknown"},
+        {"Company": "Service Now (Veza & Armis)", "Position": "SE", "JD Link": "", "H1B Sponsorship": "Confirmed no"},
+        {"Company": "L", "Position": "Something else", "JD Link": "https://lever/1?src=x", "H1B Sponsorship": "Confirmed yes"},
+    ])
+    assert idx.applied("G", "Senior Solutions Engineer")  # "Sr." and "Senior" are the same role
+    assert idx.applied("G", "Sr. Solutions Engineer, NYC")
+    assert not idx.applied("G", "GRC Manager") and not idx.applied("Other Co", "Sr. Solutions Engineer")
+    assert idx.applied("Other", "x", "https://lever/1") and not idx.applied("Other", "x", "https://lever/2")
+    assert idx.says_no("ServiceNow") and idx.says_yes("L") and not idx.says_no("G")
+
+    cfg = tmp_path / "search.toml"
+    cfg.write_text(CONFIG)
+    mock_http(monkeypatch)
+    calls = {"triage": [], "score": []}
+    triage_fn, score_fn = fakes(calls)
+    idx = AppliedIndex([{"Company": "G", "Position": "Senior Solutions Engineer"},
+                        {"Company": "L", "Position": "x", "H1B Sponsorship": "Confirmed yes"}])
+    rows = search.run_search(str(cfg), triage_fn=triage_fn, score_fn=score_fn, state_dir=tmp_path,
+                             log=lambda m: None, applied=idx)
+    assert [r.job.title for r in rows] == ["Forward Deployed Engineer"] and rows[0].boost == 5
+
+
+def test_align_to_existing_sheet_header():
+    existing = ["Date", "Company", "Position", "Fit Score", "Resume Track", "Sponsorship Signal", "Rationale",
+                "Gaps", "JD Link", "Your Decision", "Skip Reason"]
+    row = ["2026-12-16", "Wiz", "SE", "NYC", "https://x", "88", "Security SE / FDE", "offered", "why", "gap", "", ""]
+    header, cells = shortlist.align([row], existing)
+    assert header == existing + ["Location"]
+    got = dict(zip(header, cells[0]))
+    assert got["JD Link"] == "https://x" and got["Fit Score"] == "88" and got["Location"] == "NYC"
+    assert got["Rationale"] == "why" and got["Your Decision"] == ""
