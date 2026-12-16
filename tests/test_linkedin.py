@@ -7,20 +7,22 @@ import httpx
 from agenticjobsearch import linkedin
 from agenticjobsearch.sources import Company
 
-PLAIN = """Your job alert for solutions engineer in New York
-New jobs match your preferences.
-
+# Same layout as LinkedIn's real digest emails (Dec 2026), with made-up roles.
+PLAIN = """Hi Alex,
+Wiz is hiring for a Senior Solutions Engineer role. This is based on your alert for “Senior Solutions Engineer…”.
 Senior Solutions Engineer
 Wiz
 New York, NY
-View job: https://www.linkedin.com/comm/jobs/view/4011111111/?trackingId=abc
+Top applicant
+View job: https://www.linkedin.com/comm/jobs/view/4011111111/?trackingId=abc%3D%3D&refId=x
 
 ---------------------------------------------------------
 
 Forward Deployed Engineer
 Tiny Startup
-New York, NY (Hybrid)
-Actively recruiting
+United States
+Top applicant
+Apply with resume & profile
 View job: https://www.linkedin.com/comm/jobs/view/4022222222/?trackingId=def
 
 ---------------------------------------------------------
@@ -37,7 +39,7 @@ def test_parse_plain_text_alert():
     alerts = linkedin.parse_alerts(PLAIN)
     assert [(a.title, a.company, a.location) for a in alerts] == [
         ("Senior Solutions Engineer", "Wiz", "New York, NY"),
-        ("Forward Deployed Engineer", "Tiny Startup", "New York, NY (Hybrid)")]
+        ("Forward Deployed Engineer", "Tiny Startup", "United States")]
     assert alerts[0].url == "https://www.linkedin.com/jobs/view/4011111111/"  # tracking removed
 
 
@@ -66,3 +68,4 @@ def test_resolve_uses_company_posting_when_found():
     assert jobs[0].url == "https://gh/wiz/1" and "sponsor" in jobs[0].description
     # Not on a supported job board: kept with the LinkedIn link and no description.
     assert jobs[1].url.startswith("https://www.linkedin.com/jobs/view/") and jobs[1].description == ""
+    assert jobs[1].remote  # "United States" counts as US-wide
