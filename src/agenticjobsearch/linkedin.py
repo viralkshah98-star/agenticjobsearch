@@ -29,8 +29,11 @@ from .sources import Company, Job, fetch_company
 
 SENDERS = ["jobalerts-noreply@linkedin.com", "jobs-noreply@linkedin.com", "jobs-listings@linkedin.com"]
 JOB_URL = re.compile(r"https?://(?:www\.)?linkedin\.com/(?:comm/)?jobs/view/(\d+)")
-NOISE = re.compile(r"^(view job|apply|easy apply|actively recruiting|promoted|new|\d+ (applicants?|connections?)|"
-                   r"be an early applicant|.*school alumni.*|.*connections? work here.*|see all jobs.*)$", re.IGNORECASE)
+# Badge lines LinkedIn puts between a role's location and its link.
+NOISE = re.compile(r"^(view job|apply|easy apply|apply with resume( & profile)?|top applicant|actively (recruiting|hiring)|"
+                   r"promoted( by hirer)?|reposted|new|fast growing|in your network|be an early applicant|"
+                   r"\d+ (applicants?|connections?|company alums?|school alums?)|.*\balumni?\b.*|.*connections? work here.*|"
+                   r"see all jobs.*|\$[\d,.]+k?.*|.*\bper (year|hour)\b.*|.*/(yr|year|hr)\b.*)$", re.IGNORECASE)
 
 
 @dataclass
@@ -161,7 +164,9 @@ def resolve(alerts: list[Alert], companies: list[Company], client: httpx.Client,
             found += 1
             jobs.append(match)
         else:
-            jobs.append(Job(a.company, a.title, a.location, a.url, "", remote="remote" in a.location.lower(),
+            from .search import _generic_remote  # "United States" on LinkedIn usually means remote
+            jobs.append(Job(a.company, a.title, a.location, a.url, "",
+                            remote="remote" in a.location.lower() or _generic_remote(a.location),
                             posted=date.today().isoformat()))
     log(f"LinkedIn alerts: {len(alerts)} roles; {found} matched to the company's own careers page.")
     return jobs
