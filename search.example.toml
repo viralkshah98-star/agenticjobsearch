@@ -50,8 +50,9 @@ use_batch = true        # half price; results usually arrive within minutes, at 
 
 # Extra company lists, read in addition to the [[companies]] below. companies.discovered.toml is
 # built from public H-1B filings by `ajs discover-companies` and refreshed monthly by the
-# "Discover companies" GitHub Action. Remove it here to use only your own list.
-company_files = ["companies.discovered.toml"]
+# "Discover companies" GitHub Action. companies.watchlist.toml is built by `ajs watchlist` from the
+# names in watchlist.txt (your JobPilot targets and dream companies). Remove either to stop reading it.
+company_files = ["companies.discovered.toml", "companies.watchlist.toml"]
 
 # Also read LinkedIn job-alert emails from Gmail (read-only, LinkedIn senders only) and look up
 # each role on the company's own careers page. Uses AJS_SMTP_USER / AJS_SMTP_PASSWORD.

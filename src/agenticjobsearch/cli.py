@@ -1,4 +1,4 @@
-"""Command-line entry point: `ajs search | score | outreach | run | check-companies`."""
+"""Command-line entry point: `ajs search | score | outreach | run | check-companies | discover-companies | watchlist`."""
 
 from __future__ import annotations
 
@@ -81,6 +81,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--out", type=Path, default=Path("companies.discovered.toml"))
     sp.add_argument("--lca", help="LCA disclosure file (.xlsx/.csv) or URL; default: newest from dol.gov")
     sp.add_argument("--max-employers", type=int, default=600, help="How many top employers to check")
+    sp = sub.add_parser("watchlist", help="Find the job boards for companies listed in a watchlist file")
+    sp.add_argument("--names", type=Path, default=Path("watchlist.txt"), help="One company name per line")
+    sp.add_argument("--out", type=Path, default=Path("companies.watchlist.toml"))
     sp = sub.add_parser("check-companies", help="Check that each company's job board can be reached")
     sp.add_argument("--config", default="search.toml")
     return p
@@ -162,6 +165,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "discover-companies":
             from .discover import discover
             discover(args.out, lca=args.lca, max_employers=args.max_employers)
+            return 0
+        if args.cmd == "watchlist":
+            from .discover import watchlist
+            watchlist(args.names, args.out)
             return 0
         if args.cmd == "search":
             _search(args)

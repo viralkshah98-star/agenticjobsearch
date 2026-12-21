@@ -83,3 +83,21 @@ def test_match_boards_and_toml_roundtrip(tmp_path):
     _, companies = search.load_config(cfg)
     # Wiz appears in both files but is kept once; Vanta comes from the discovered file with its filings.
     assert [(c.slug, c.h1b_filings) for c in companies] == [("wiz", None), ("vanta", 1)]
+
+
+def test_watchlist_finds_boards_and_lists_missing(tmp_path):
+    names = tmp_path / "watchlist.txt"
+    names.write_text("# targets\nWiz\nVanta  # dream\n\nwiz\nNoBoard Co\n")
+    assert discover.read_watchlist(names) == ["Wiz", "Vanta", "NoBoard Co"]
+    out = tmp_path / "companies.watchlist.toml"
+    client = httpx.Client(transport=httpx.MockTransport(board_handler))
+    found, missing = discover.watchlist(names, out, client=client, log=lambda m: None)
+    assert [(f.ats, f.slug) for f in found] == [("greenhouse", "wiz"), ("ashby", "vanta")]
+    assert missing == ["NoBoard Co"]
+    text = out.read_text()
+    assert "#   NoBoard Co" in text and "h1b_filings" not in text
+
+    cfg = tmp_path / "search.toml"
+    cfg.write_text('[search]\ntitles = ["Solutions Engineer"]\ncompany_files = ["companies.watchlist.toml"]\n')
+    _, companies = search.load_config(cfg)
+    assert [(c.ats, c.slug, c.h1b_filings) for c in companies] == [("ashby", "vanta", None), ("greenhouse", "wiz", None)]

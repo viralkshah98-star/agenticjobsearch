@@ -1,0 +1,93 @@
+# Companies the daily search should watch, one name per line, as the company calls itself.
+# `ajs watchlist` finds each one's Greenhouse, Ashby or Lever board and writes companies.watchlist.toml.
+# The "Watchlist" GitHub Action reruns whenever this file changes, and every Monday.
+# Built from the JobPilot Tracker (active applications and the Daily Shortlist) and dream companies, Dec 20 2026.
+# Staffing agencies and job boards are left out.
+
+# Dream companies
+Google
+Microsoft
+Amazon
+OpenAI
+Anthropic
+Meta
+Nvidia
+Netflix
+
+# Active applications and shortlist
+7ai
+Accruent
+Affirm
+Aircall
+Amplitude
+Anaplan
+Anecdotes
+Argonos
+Assort Health
+Avantos
+Baselayer
+Bilt
+Brex
+C1
+CDW
+Cambium Learning Group
+Cisco
+Cresta
+Cyberhaven
+Cyera
+Datadog
+DataSnipper
+Doppel
+Everpure
+Figma
+GitGuardian
+Glean
+Harmony
+Harness
+Harvey
+Help Scout
+Hightouch
+Horizon3
+Intapp
+Island
+Kodem Security
+Legora
+Mercor
+Mission Lane
+Motive
+NBA
+Nametag
+Notion
+Optimizely
+Postman
+Presidio
+Ramp
+Rokt
+Salesforce
+Saviynt
+Schellman
+Serval
+ServiceNow
+SoFi
+Socure
+Sola
+Solix
+Stagwell
+Tenex
+Tanium
+Terra Security
+Thinking Machines Lab
+ThreatModeler
+Tines
+The Trade Desk
+Ultimo
+Valon
+Vanta
+Vertice
+Wispr Flow
+Witness AI
+Workiva
+Zenity
+Zoom
+n8n
+phData

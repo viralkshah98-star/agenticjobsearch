@@ -1,0 +1,40 @@
+# Finds the Greenhouse, Ashby or Lever job board for every company named in watchlist.txt and commits
+# companies.watchlist.toml, which the daily search reads (see company_files in search.example.toml).
+name: Watchlist
+
+on:
+  push:
+    branches: [main]
+    paths: [watchlist.txt]
+  schedule:
+    - cron: "0 10 * * 1"   # Mondays, 5 AM New York time (company boards change)
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to commit the refreshed list
+
+concurrency:
+  group: watchlist
+
+jobs:
+  watchlist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e .
+      - run: ajs watchlist --names watchlist.txt --out companies.watchlist.toml
+      - name: Commit the refreshed list
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add companies.watchlist.toml
+          if git diff --cached --quiet; then
+            echo "No changes."
+          else
+            git commit -m "Refresh companies.watchlist.toml from watchlist.txt"
+            git push
+          fi
